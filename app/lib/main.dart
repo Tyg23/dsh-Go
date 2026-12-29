@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,9 @@ import 'state/locale_state.dart';
 import 'ui/common/third_party_licenses.dart';
 import 'ui/fx/metal/metal_shader.dart';
 import 'ui/fx/waves/distortion_wave.dart';
+import 'ui/hive/hive_page.dart' show HivePage;
 import 'ui/settings/font_licenses.dart';
+import 'ui/settings/settings_screen.dart' show SettingsScreen;
 import 'ui/tavern/tavern_home_page.dart';
 import 'ui/theme/theme.dart';
 
@@ -51,6 +54,10 @@ Future<void> _startApp([List<String> args = const []]) async {
   registerFontLicenses();
   // dshgo://open/tavern: the page lives in ui/, which links/ does not import.
   registerPageLink(tavernPageLink, () => const TavernHomePage());
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    registerPageLink('quick-hive', () => const HivePage());
+    registerPageLink('quick-settings', () => const SettingsScreen());
+  }
   // Edge-to-edge with transparent system bars; pages refine the icon brightness
   // through AnnotatedRegion(dshSystemOverlay(...)).
   if (isDesktop) {

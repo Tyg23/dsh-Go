@@ -1,0 +1,18 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/quick_widget_bg" android:paddingHorizontal="6dp">
+    <TextView android:id="@+id/quick_companion" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:minHeight="44dp" android:gravity="center" android:includeFontPadding="false"
+        android:text="@string/quick_companion" android:textColor="#FAFBFF" android:textSize="12sp"
+        android:maxLines="1" android:ellipsize="end" android:drawableTop="@drawable/quick_companion" android:drawablePadding="3dp" />
+    <TextView android:id="@+id/quick_hive" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:minHeight="44dp" android:gravity="center" android:includeFontPadding="false"
+        android:text="@string/quick_hive" android:textColor="#FAFBFF" android:textSize="12sp"
+        android:maxLines="1" android:ellipsize="end" android:drawableTop="@drawable/quick_hive" android:drawablePadding="3dp" />
+    <TextView android:id="@+id/quick_new" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:minHeight="44dp" android:gravity="center" android:includeFontPadding="false"
+        android:text="@string/quick_new" android:textColor="#FAFBFF" android:textSize="12sp"
+        android:maxLines="1" android:ellipsize="end" android:drawableTop="@drawable/quick_new" android:drawablePadding="3dp" />
+    <TextView android:id="@+id/quick_settings" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:minHeight="44dp" android:gravity="center" android:includeFontPadding="false"
+        android:text="@string/quick_settings" android:textColor="#FAFBFF" android:textSize="12sp"
+        android:maxLines="1" android:ellipsize="end" android:drawableTop="@drawable/quick_settings" android:drawablePadding="3dp" />
+</LinearLayout>

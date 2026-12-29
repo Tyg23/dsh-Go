@@ -1,0 +1,7 @@
+<resources>
+    <string name="quick_widget_title">DSH Go · Shortcuts</string>
+    <string name="quick_companion">Partner</string>
+    <string name="quick_hive">Hive</string>
+    <string name="quick_new">New chat</string>
+    <string name="quick_settings">Settings</string>
+</resources>

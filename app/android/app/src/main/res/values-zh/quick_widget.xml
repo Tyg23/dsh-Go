@@ -1,0 +1,7 @@
+<resources>
+    <string name="quick_widget_title">DSH Go · 快捷启动</string>
+    <string name="quick_companion">伙伴</string>
+    <string name="quick_hive">蜂巢</string>
+    <string name="quick_new">新对话</string>
+    <string name="quick_settings">设置</string>
+</resources>

@@ -402,6 +402,12 @@
                 android:resource="@xml/companion_widget_info" />
         </receiver>
 
+        <receiver android:name=".shortcuts.QuickWidget" android:exported="false" android:label="@string/quick_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/quick_widget_info" />
+        </receiver>
         <receiver android:name=".notify.NotifyActionReceiver" android:exported="false" />
         <receiver android:name=".notify.TimerAlarm$Receiver" android:exported="false" />
         <!-- Only this private native process opens Android SQLite for the existing
