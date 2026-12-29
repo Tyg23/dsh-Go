@@ -80,7 +80,6 @@ import '../chat/voice/voice_controller.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
-import '../common/discard_guard.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/sheet_title_bar.dart';
@@ -116,6 +115,7 @@ import 'companion_log_water.dart' show companionShoreAir;
 import 'companion_memory_page.dart';
 import 'companion_memory_model_dialog.dart';
 import 'companion_mind_sheet.dart';
+import 'companion_navigation.dart';
 import 'companion_notices_page.dart';
 import 'companion_persona_page.dart';
 import 'companion_preview_card.dart';
@@ -163,25 +163,30 @@ typedef CompanionStageBuilder = Widget Function(CompanionStageController control
 final _openRooms = Provider((_) => <_CompanionPageState>[]);
 
 Future<void> openCompanionAssistant(BuildContext context, WidgetRef ref, CompanionAssistantEntry entry) async {
-  if (ref.read(_openRooms).reversed.any((room) => room._receiveAssistant(entry))) return;
-  await Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push(MaterialPageRoute<void>(builder: (_) => CompanionPage(assistantEntry: entry)));
+  final rooms = ref.read(_openRooms);
+  bool receive() => rooms.reversed.any((room) => room._receiveAssistant(entry));
+  if (receive()) return;
+  await pushCompanionRoom(
+    Navigator.of(context, rootNavigator: true),
+    () => MaterialPageRoute<void>(builder: (_) => CompanionPage(assistantEntry: entry)),
+    onReuse: receive,
+  );
 }
 
 /// Back after a phone task asked for in her room: the room still open, as
 /// the person left it and her reply in it, comes out from under anything
 /// opened over it. Only when none is open (closed meanwhile) does a new one
 /// come up.
-Future<void> showCompanionRoom(BuildContext context, WidgetRef ref) async {
-  final rooms = ref.read(_openRooms);
-  if (rooms.isNotEmpty) return rooms.last._comeForward();
-  await Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
+Future<void> showCompanionRoom(BuildContext context, WidgetRef ref) {
+  for (final room in ref.read(_openRooms).reversed) {
+    final route = ModalRoute.of(room.context);
+    if (route != null && route.isActive) return revealCompanionRoom(route);
+  }
+  return openCompanionPage(Navigator.of(context, rootNavigator: true));
 }
+
+Future<void> openCompanionPage(NavigatorState navigator, {CompanionPage page = const CompanionPage(sections: true)}) =>
+    pushCompanionRoom(navigator, () => MaterialPageRoute<void>(builder: (_) => page));
 
 class CompanionPage extends ConsumerStatefulWidget {
   const CompanionPage({
@@ -665,16 +670,6 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     });
     _startAssistantVoice();
     return true;
-  }
-
-  /// Closes what was opened over this room (her tasks, her page, the
-  /// workshop…) so the room itself shows, kept as it was. Unsaved edits up
-  /// there are asked about first, as on any way back to the chat.
-  Future<void> _comeForward() async {
-    final route = ModalRoute.of(context);
-    if (_leaving || route == null || route.isCurrent) return;
-    if (!await DiscardGuard.confirmLeave(context) || !mounted) return;
-    Navigator.of(context).popUntil((other) => other == route);
   }
 
   void _startAssistantVoice() {
@@ -3029,12 +3024,10 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     }
   }
 
-  /// Out of her room from the full log's own back key (the system's back
-  /// puts the log away first).
+  /// The full conversation is a room view, not another page on the stack.
   void _leaveRoom() {
     _acted();
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.pop();
+    unawaited(Navigator.of(context).maybePop());
   }
 
   void _onPortrait(Offset center, double radius) {
@@ -4716,11 +4709,11 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       child: Theme(
         data: roomTheme,
         child: PopScope(
-          canPop: !_logOpen && _preview == null,
+          // A standalone room has no home page underneath; back still reveals its stage.
+          canPop: _preview == null && (!_logOpen || (_logFull && !_phoneLog && ModalRoute.of(context)?.isFirst == false)),
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            // What she sent closes first, then the log; the view she was left
-            // in stays the one her room opens in.
+            // Previews, the half drawer and phone history are temporary overlays.
             _preview != null ? _closePreview() : _closeLog(remember: false);
           },
           // Her top bar, words and input blur what's behind them once between
@@ -4846,10 +4839,7 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       status: activity == CompanionActivity.away && awayAt != null
           ? l10n.porchAwayStatus(awayAt.ownerAlias.trim().isEmpty ? awayAt.fishName : awayAt.ownerAlias)
           : null,
-      onBack: () {
-        _acted();
-        unawaited(Navigator.of(context).maybePop());
-      },
+      onBack: _leaveRoom,
       onName: () => unawaited(_openAppearance()),
       keys: [
         if (hiveReachable) CompanionHiveKey(autoApprove: hiveAutoApprove, onTap: _openHiveHub),

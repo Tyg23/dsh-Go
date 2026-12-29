@@ -7,6 +7,7 @@ import 'package:dsh_client/dsh_client.dart' show DshException, RoomSeat;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../companion/companion_hive.dart' show companionHiveProvider;
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hive_state.dart';
@@ -112,7 +113,10 @@ Future<bool> confirmDeleteHiveRoom(BuildContext context, HiveRoom room) async {
     ),
   );
   if (confirmed != true || !context.mounted) return false;
-  return hiveTry(context, () => deleteHiveRoom(room));
+  final companion = ProviderScope.containerOf(context, listen: false).read(companionHiveProvider.notifier);
+  final deleted = await hiveTry(context, () => deleteHiveRoom(room));
+  if (deleted) await companion.forgetDeletedRoom(room.id);
+  return deleted;
 }
 
 /// Prompts the person to confirm removing [seat] from a room.

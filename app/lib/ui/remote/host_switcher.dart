@@ -196,9 +196,7 @@ class HostSheet extends ConsumerWidget {
                       onTap: () {
                         final navigator = Navigator.of(context);
                         navigator.pop();
-                        unawaited(
-                          navigator.push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true))),
-                        );
+                        unawaited(openCompanionPage(navigator));
                       },
                     ),
                   SettingsTile(

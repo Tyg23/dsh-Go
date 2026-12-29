@@ -42,7 +42,7 @@ data class AskTarget(
     data class AskChat(val sessionId: String?, val host: String?, val line: String)
 
     /** One message of her talk: the person's ([user]) or hers; [note]: what she was looking at, and when. */
-    data class AskLine(val user: Boolean, val text: String, val note: String? = null)
+    data class AskLine(val user: Boolean, val text: String, val note: String? = null, val id: String? = null)
 
     /** Where a send goes: [fresh] when asked for (「新对话」) or when there is no [current]. */
     fun chat(wantFresh: Boolean): AskChat? = if (wantFresh || current == null) fresh else current
@@ -82,6 +82,7 @@ data class AskTarget(
                         role == "user",
                         PetPush.cleanLines(row["text"] as? String, MAX_RECENT_TEXT) ?: return@mapNotNull null,
                         PetPush.clean(row["note"] as? String, MAX_LINE),
+                        row["id"] as? String,
                     )
                 }.takeLast(MAX_RECENT),
             )

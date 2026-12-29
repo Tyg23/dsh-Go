@@ -237,6 +237,34 @@ class CompanionAgentResident {
 
   bool get ownsCurrentRun => active && identical(_visit.runOrigin, _ui) && identical(_visit.run, _visit.agent._run);
 
+  // The overlay can ask about a bubble, never supply a path, host or attachment id.
+  Future<List<Map<String, Object>>> talkImages(String bubble) async {
+    final session = _visit.fullSession;
+    if (!active || session == null) return const [];
+    final run = _visit.run;
+    final live = run != null && bubble == 'companion:${run.replyId}' ? run : null;
+    final source = live == null ? bubble : live.hostReplySource;
+    if (source == null || !source.startsWith('reply:')) return const [];
+    final row = live == null ? recentMessages.where((r) => r['role'] == 'assistant' && r['id'] == source).firstOrNull : null;
+    final text = live?.text ?? row?['text'];
+    if (text is! String) return const [];
+    final visitCurrent = _visit.captureCurrent();
+    bool current() => active && visitCurrent() &&
+        identical(_visit.fullSession, session) && identical(_visit.boundClient, session.client) &&
+        (live == null || (identical(live, _visit.run) && !live.running && !live.externalNoticeContent && !live.isLightExecution));
+    if (!current()) return const [];
+    final images = await companionFloatImages(
+      session.client,
+      session.id,
+      _visit.ref.read(chatProvider(session.id)).items,
+      source: source,
+      text: text,
+      current: current,
+    );
+    if (!current() || (live == null && images.isNotEmpty && !recentMessages.any((r) => r['id'] == source))) return const [];
+    return images;
+  }
+
   /// Her room is open (even behind another app): it reads her words aloud then.
   bool get roomOpen => _visit.window != null;
 

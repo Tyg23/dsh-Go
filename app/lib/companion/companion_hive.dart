@@ -529,6 +529,12 @@ class CompanionHive extends Notifier<CompanionHiveState> {
     }
   }
 
+  /// The Hive page can delete a room before Companion has loaded its saved watches.
+  Future<void> forgetDeletedRoom(String id) async {
+    await _loaded;
+    if (ref.mounted) deleted(id);
+  }
+
   /// Drops [id] after it has been deleted on its Host.
   void deleted(String id) {
     final next = [
@@ -540,7 +546,7 @@ class CompanionHive extends Notifier<CompanionHiveState> {
     _lines.removeWhere((at, _) => at.$1 == id);
     if (hadRoom || clearsCard) {
       _set(next, clearCard: clearsCard);
-      _follow();
+      if (!_resting) _follow();
     }
   }
 }

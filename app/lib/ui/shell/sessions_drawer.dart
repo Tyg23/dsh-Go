@@ -234,7 +234,7 @@ class SessionsDrawer extends ConsumerWidget {
       if (companion)
         CompanionDrawerRow(
           onTap: () {
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true)));
+            unawaited(openCompanionPage(Navigator.of(context)));
             // Close once the page covers us, so "back" lands on the chat.
             Future<void>.delayed(AppMotion.slow, onClose);
           },

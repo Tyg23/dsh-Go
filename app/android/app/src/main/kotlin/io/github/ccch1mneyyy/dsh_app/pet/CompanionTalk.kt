@@ -75,7 +75,9 @@ internal class TalkView(
     /** The side of the screen she is on: her bubbles are on it, the person's across. */
     private val side: Side,
     private val motion: Boolean,
+    loadImages: (String, (Any?) -> Unit) -> Unit,
 ) : LinearLayout(context), AskSurface {
+    private val photos = TalkPhotos(loadImages)
     private val palette = OverlayPalette.of(context)
     private val shade = context.dp(SHADE_DP)
     private val tail = context.dp(TAIL_DP)
@@ -208,11 +210,13 @@ internal class TalkView(
     fun herLine(id: String, text: String) {
         val shown = live[id]
         if (shown != null) {
-            if (shown.text.toString() != text) shown.text = text
+            if (shown.text.toString().trimEnd('\n', '\uFFFC') != text) shown.text = text
+            // A final update can have identical words but newly committed tool images.
+            photos.bind(shown, id)
             return
         }
         think(false)
-        live[id] = said(mine = false, text = text, animate = motion && isLaidOut)
+        live[id] = said(mine = false, text = text, animate = motion && isLaidOut).also { photos.bind(it, id) }
         hint()
     }
 
@@ -252,7 +256,10 @@ internal class TalkView(
         fun plain(s: CharSequence) = s.replace(BLANKS, " ").trim().removeSuffix("…")
         val at = if (open == null) -1 else plain(open.text).let { shown -> rows.indexOfLast { !it.user && plain(it.text).startsWith(shown) } }
         val before = if (at >= 0) rows.subList(0, at) else rows
-        if (at >= 0 && open!!.text.toString() != rows[at].text) open.text = rows[at].text
+        if (at >= 0 && open != null) {
+            open.text = rows[at].text
+            photos.bind(open, rows[at].id)
+        }
         // Asked nothing in particular: the last exchange, not her last words alone.
         val current = when {
             log.childCount > 0 -> before.size
@@ -262,7 +269,8 @@ internal class TalkView(
         log.removeAllViews()
         for ((i, row) in before.withIndex()) {
             val note = row.note.takeIf { i < current }
-            said(row.user, row.text, animate = false, note = note)
+            val bubble = said(row.user, row.text, animate = false, note = note)
+            if (!row.user) photos.bind(bubble, row.id)
         }
         for (view in here) put(view, view.tag == MINE)
         start = current

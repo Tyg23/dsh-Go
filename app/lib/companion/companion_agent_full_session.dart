@@ -399,6 +399,7 @@ class _CompanionFullSession {
       if (inputSeq == null) return;
       if (!waitingForControl && echoSeq == null) {
         echoSeq = inputSeq;
+        run.hostReplySource = 'reply:${run.source['id']}:$req';
         final plan = prepared;
         if (plan != null && plan.requestId == req) {
           visit.events = companionConsumeEvents(visit.events, plan.eventIds);

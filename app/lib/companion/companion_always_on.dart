@@ -215,6 +215,11 @@ class CompanionAlwaysOnOwner {
   }
 
   Future<Object?> _overlayAction(MethodCall call) async {
+    if (call.method == 'companionTalkImages') {
+      final bubble = call.arguments;
+      if (!active || bubble is! String) return null;
+      return _resident?.talkImages(bubble);
+    }
     if (call.method == 'companionAskTarget') {
       // The person opens her composer to say something: she stops to listen.
       _hush();

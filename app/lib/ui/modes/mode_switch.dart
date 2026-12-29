@@ -17,6 +17,7 @@ import '../../state/slim_mode_state.dart';
 import '../../state/ui_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
+import '../companion/companion_navigation.dart';
 import '../companion/companion_page.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
@@ -33,6 +34,14 @@ Widget appModePage(AppMode mode) => switch (mode) {
 };
 
 const _modeRoutePrefix = 'mode:';
+
+void _pushMode(NavigatorState navigator, AppMode mode, Route<void> Function() create) {
+  if (mode == AppMode.companion) {
+    unawaited(pushCompanionRoom(navigator, create));
+  } else {
+    unawaited(navigator.push(create()));
+  }
+}
 
 /// Shows [mode]: back to the home, then that mode's page carried in over it on a
 /// soft wave of the theme's colour (Libraries.dev Distortion waves).
@@ -51,14 +60,14 @@ void openAppMode(BuildContext context, AppMode mode) {
       if (!navigator.mounted) return;
       // The swell under the wave's wind-up, the beat as it sets off.
       feelAppMode(mode);
-      unawaited(
-        navigator.push(
-          DistortionWaveRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${mode.name}'),
-            // Quieter colour fringes than the author's 0.78: the words behind the front stay legible.
-            style: DistortionWaveStyle.vertical.copyWith(aberration: 0.35),
-            builder: (_) => appModePage(mode),
-          ),
+      _pushMode(
+        navigator,
+        mode,
+        () => DistortionWaveRoute<void>(
+          settings: RouteSettings(name: '$_modeRoutePrefix${mode.name}'),
+          // Quieter colour fringes than the author's 0.78: the words behind the front stay legible.
+          style: DistortionWaveStyle.vertical.copyWith(aberration: 0.35),
+          builder: (_) => appModePage(mode),
         ),
       );
     }),
@@ -254,12 +263,12 @@ class _ModeLaunchState extends ConsumerState<ModeLaunch> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ref.read(modeLaunchedProvider)) return;
-      unawaited(
-        Navigator.of(context).push(
-          _InstantRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${startup.name}'),
-            builder: (_) => appModePage(startup),
-          ),
+      _pushMode(
+        Navigator.of(context),
+        startup,
+        () => _InstantRoute<void>(
+          settings: RouteSettings(name: '$_modeRoutePrefix${startup.name}'),
+          builder: (_) => appModePage(startup),
         ),
       );
       ref.read(modeLaunchedProvider.notifier).mark();

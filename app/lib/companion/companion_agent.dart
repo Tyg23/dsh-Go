@@ -38,6 +38,7 @@ import 'companion_agent_task_ui.dart';
 import 'companion_agent_tools.dart';
 import 'companion_context.dart';
 import 'companion_elapsed_clock.dart';
+import 'companion_float_images.dart';
 import 'companion_session_tools.dart';
 import 'companion_hive.dart';
 import 'companion_hive_tools.dart';
@@ -1308,6 +1309,7 @@ class _CompanionAgentRun {
   });
 
   final String replyId;
+  String? hostReplySource;
   final void Function()? onStop;
   void Function(bool cancelHost)? stopSession;
   final CompanionMemoryOwner memory;

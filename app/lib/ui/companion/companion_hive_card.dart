@@ -26,6 +26,7 @@ import '../hive/hive_tint.dart' show HiveTint;
 import '../hive/hive_member_config_sheet.dart';
 import '../hive/hive_mode_badge.dart' show hiveModeLabel;
 import '../hive/hive_page.dart' show hiveClockProvider;
+import '../hive/room_actions.dart' show confirmDeleteHiveRoom;
 import '../hive/room_page.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -56,7 +57,7 @@ class _CompanionHiveCardState extends ConsumerState<CompanionHiveCard> {
     final room = widget.room;
     final kept = ref.watch(companionHiveProvider.select((hive) => hive.room(room)));
     final model = ref.watch(hiveProvider), live = model.room(room);
-    if (live == null && kept == null) return const SizedBox.shrink();
+    if (live == null && (kept == null || model.roomDeleted(room))) return const SizedBox.shrink();
 
     final l10n = context.l10n, theme = Theme.of(context), scheme = theme.colorScheme;
     final quiet = DshColors.of(context).textTertiary;
@@ -328,6 +329,13 @@ class _CompanionHiveCardState extends ConsumerState<CompanionHiveCard> {
                         label: l10n.companionHiveActionReport,
                         onTap: () => ask(live),
                       ),
+                    if (watch != null)
+                      _Action(
+                        key: ValueKey('companion-hive-action-delete-$room'),
+                        label: l10n.roomDelete,
+                        danger: true,
+                        onTap: () => unawaited(confirmDeleteHiveRoom(context, live)),
+                      ),
                   ],
                 ),
               ),
@@ -472,10 +480,11 @@ class _Answer extends StatelessWidget {
 }
 
 class _Action extends StatelessWidget {
-  const _Action({super.key, required this.label, required this.onTap, this.strong = false});
+  const _Action({super.key, required this.label, required this.onTap, this.strong = false, this.danger = false});
 
   final String label;
   final bool strong;
+  final bool danger;
   final VoidCallback onTap;
 
   @override
@@ -493,7 +502,7 @@ class _Action extends StatelessWidget {
         child: Text(
           label,
           style: theme.textTheme.labelLarge?.copyWith(
-            color: strong ? scheme.primary : scheme.onSurfaceVariant,
+            color: danger ? DshColors.of(context).danger : (strong ? scheme.primary : scheme.onSurfaceVariant),
             fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
           ),
         ),

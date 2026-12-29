@@ -2331,7 +2331,9 @@ internal object PetOverlay {
         val from = bubbleRect().takeIf { said != null }
         stopCompanionExpiry()
         bubbleView?.let { it.animate().cancel(); it.alpha = 1f }
-        val view = TalkView(ctx, askListener(ticket), dock.side, animationsOn())
+        val view = TalkView(ctx, askListener(ticket), dock.side, animationsOn()) { id, reply ->
+            callDart("companionTalkImages", id, reply)
+        }
         said?.let { view.herLine(it.id, it.text) }
         val window = IslandStage(ctx, view, whole = true, touch = view::touchBounds)
         val params = askParams(0).apply { gravity = Gravity.BOTTOM or Gravity.LEFT }

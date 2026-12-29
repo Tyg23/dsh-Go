@@ -139,7 +139,7 @@ class _CompanionHiveSheetState extends ConsumerState<CompanionHiveSheet> {
     final roomIds = <String>[
       for (final r in model.rooms) r.id,
       for (final kept in keptRooms.reversed)
-        if (!liveIds.contains(kept.id) && kept.watched) kept.id,
+        if (kept.watched && !liveIds.contains(kept.id) && !model.roomDeleted(kept.id)) kept.id,
     ];
     final canCreateRoom = model.devices.any((d) => d.watch != null && d.view.agents.isNotEmpty);
 

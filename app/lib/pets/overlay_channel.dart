@@ -394,6 +394,7 @@ class PetOverlayChannel {
           // No ordinary Host ask/submit is called for companion text.
           final legacy = await _actions?.call(const MethodCall('askTarget', {'fresh': false}));
           return {...target, 'voice': legacy is Map ? legacy['voice'] : 'off'};
+        case 'companionTalkImages':
         case 'companionAsk':
           return _companionActions?.call(call);
         case 'status':

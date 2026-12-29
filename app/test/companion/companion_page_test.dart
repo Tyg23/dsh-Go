@@ -8823,6 +8823,47 @@ void main() {
         await tester.pump(const Duration(seconds: 20));
       });
 
+      testWidgets('two opens of the full conversation take one system back to reach home', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'companion_touch_hint_done': true,
+          'companion_home_hint_done': true,
+          'companion_room_view': 'chat',
+        });
+        final client = MockClient.streaming(
+          (_, _) async => http.StreamedResponse(Stream.value(utf8.encode(_sse(['你好。']))), 200),
+        );
+        await tester.pumpWidget(_app(const Text('work-home'), extra: [
+          settingsProvider.overrideWith(() => _Settings('sk-test')),
+          companionLightClientProvider.overrideWithValue(() => client),
+        ]));
+        final navigator = Navigator.of(tester.element(find.text('work-home')));
+        CompanionStageEvents? events;
+        final page = CompanionPage(
+          storeOverride: installedStore(),
+          stageBuilder: (_, value) {
+            events = value;
+            return const SizedBox.expand();
+          },
+          stageController: CompanionStageController(sink: (_, _) {}),
+        );
+        unawaited(openCompanionPage(navigator, page: page));
+        unawaited(openCompanionPage(navigator, page: page));
+        await tester.pump();
+        (await _stageUp(tester, () => events)).onReady();
+        await _settle(tester);
+        await tester.pump(const Duration(seconds: 8));
+        await _settle(tester);
+        await tester.runAsync(() => CompanionLightHistory.at(root).load());
+        await tester.pumpAndSettle();
+        expect(tester.widget<CompanionLog>(find.byType(CompanionLog)).layout, CompanionLogLayout.full);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('work-home'), findsOneWidget);
+        expect(find.byType(CompanionPage, skipOffstage: false), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 20));
+      });
+
       testWidgets('her room opens in the view last chosen: the full log, the half one or her stage', (tester) async {
         final client = MockClient.streaming(
           (_, _) async => http.StreamedResponse(Stream.value(utf8.encode(_sse(['你来啦。']))), 200),

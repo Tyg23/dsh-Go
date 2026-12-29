@@ -115,7 +115,12 @@ VoidCallback registerPageLinks(LinkRouter router, {String? Function()? session, 
         router.toast(appL10n.harmonyPageUnavailable);
         return true;
       }
-      unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => widget)));
+      final navigator = Navigator.of(context);
+      if (widget is CompanionPage) {
+        unawaited(openCompanionPage(navigator, page: widget));
+      } else {
+        unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => widget)));
+      }
       return true;
     });
 

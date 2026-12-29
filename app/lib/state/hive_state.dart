@@ -780,6 +780,9 @@ class HiveModel {
 
   HiveRoom? room(String? id) => rooms.where((room) => room.id == id).firstOrNull;
 
+  /// A missing room alone may just mean its Host is offline.
+  bool roomDeleted(String id) => devices.any((device) => device.view.deletedRooms.contains(id));
+
   /// Who in [room] stands still in its own conversation until the person allows something.
   List<HiveCell> heldUp(HiveRoom room) => [
     for (final id in room.cells.values)
