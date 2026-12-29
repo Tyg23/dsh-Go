@@ -128,7 +128,8 @@ class _GuangyuPageState extends State<GuangyuPage> {
     try {
       final file = await FilePicker.pickFile(type: FileType.image);
       if (!mounted || file == null) return;
-      if (await file.length() > 11000000) throw const FormatException();
+      final length = await file.length();
+      if (length != null && length > 11000000) throw const FormatException();
       final data = BytesBuilder(copy: false);
       await for (final chunk in file.readAsByteStream()) {
         if (data.length + chunk.length > 11000000) throw const FormatException();
