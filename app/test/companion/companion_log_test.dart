@@ -6,6 +6,7 @@ import 'package:dsh_app/state/artifacts.dart';
 import 'package:dsh_app/ui/companion/companion_chrome.dart';
 import 'package:dsh_app/ui/chat/tool_view.dart';
 import 'package:dsh_app/ui/companion/companion_log.dart';
+import 'package:dsh_app/ui/companion/companion_log_rows.dart' show CompanionLineActions;
 import 'package:dsh_app/ui/theme/app_theme.dart';
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,45 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('the bubble menu keeps copy and only removes the selected original after confirmation', (tester) async {
+    final deleted = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildDarkTheme(),
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Column(
+              children: [
+                for (final id in [1, 2])
+                  CompanionLineActions(
+                    context: context,
+                    text: '同一句',
+                    deleteLight: () => deleted.add(id),
+                    hide: null,
+                    child: const Text('同一句'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final confirm in [false, true]) {
+      await tester.longPress(find.text('同一句').last);
+      await tester.pumpAndSettle();
+      expect(find.text('复制'), findsOneWidget);
+      await tester.tap(find.text('删除这条消息'));
+      await tester.pumpAndSettle();
+      expect(deleted, isEmpty);
+      await tester.tap(find.widgetWithText(TextButton, confirm ? '删除这条消息' : '取消'));
+      await tester.pumpAndSettle();
+    }
+    expect(deleted, [2]);
+  });
+
   final aside = companionAside(now: DateTime(2026, 11, 8, 13, 20), notes: const ['对方刚才摸了摸你的头'])!;
 
   test('a light conversation: her words without marks, theirs without the aside', () {
@@ -530,6 +570,7 @@ void main() {
       CompanionLogSpeaker.her,
       CompanionLogSpeaker.you,
     ]);
+    expect(log.map((entry) => entry.hostSeq), [1, 4, null, 6, 7]);
     expect(log[1].messageId, 'a1');
     expect(log[1].rich, isFalse);
     expect(log[2].files, same(group));

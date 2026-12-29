@@ -2207,6 +2207,27 @@ class CompanionMemoryStore {
     });
   }
 
+  /// Consent covers one exact snapshot, not new lines or another character
+  /// sharing the same phone conversation. A stale selection rolls back as a unit.
+  void deleteLightConversation({
+    required String sessionId,
+    required String? characterId,
+    required Map<String, int> revisions,
+  }) => _transaction(() {
+    if (!sessionId.startsWith('light:') || revisions.isEmpty) throw _conflict;
+    final rows = messages(sessionId: sessionId).where((r) => r['character_id'] == characterId).toList();
+    if (rows.length != revisions.length || rows.any((r) => revisions[r['id']] != r['source_rev'])) {
+      throw _conflict;
+    }
+    _checkedNow();
+    final sequence = _sequence();
+    for (final row in rows) {
+      _eraseMessage(row);
+    }
+    _bumpMemory();
+    _bumpControl(historyAfterSeq: sequence);
+  });
+
   /// Deleting the whole original message also removes every complete proof
   /// group that used it. A separate surviving proof or manual basis remains.
   void deleteMessage({required String id, required int expectedSourceRev}) => _transaction(() {

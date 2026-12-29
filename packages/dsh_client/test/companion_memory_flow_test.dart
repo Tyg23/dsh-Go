@@ -317,6 +317,24 @@ void main() {
       }
     }
 
+    test('light deletion rejects stale selections and keeps other sessions after reopen', () {
+      final first = store.lightSessionId;
+      submit('u1', '同一句', session: first);
+      submit('u2', '新的消息', session: first);
+      final next = store.startLightConversation();
+      submit('u3', '同一句', session: next);
+      void erase(Map<String, int> revisions) => store.deleteLightConversation(
+        sessionId: first, characterId: null, revisions: revisions,
+      );
+      expect(() => erase({'u1': 1}), throwsA(isA<DshRemoteException>()));
+      expect(() => erase({'u1': 1, 'u2': 2}), throwsA(isA<DshRemoteException>()));
+      expect(store.messages(), hasLength(3));
+      erase({'u1': 1, 'u2': 1});
+      reopen();
+      expect(store.messages().single['id'], 'u3');
+      expect(store.lightSessionId, next);
+    });
+
     test('a new light conversation persists its identity and keeps old visible history out of the model', () {
       final first = store.lightSessionId;
       expect(first, startsWith('light:'));

@@ -25,6 +25,7 @@ import '../plugins/plugin_widgets.dart' show PluginInstallProgress;
 import '../plugins/plugins_screen.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
+import 'media/guangyu_page.dart';
 import 'media/media_settings_home.dart';
 
 class MediaSettingsPage extends ConsumerWidget {
@@ -43,7 +44,7 @@ class MediaSettingsPage extends ConsumerWidget {
     if (namespaces == null && plugin == MediaPluginState.ready) {
       return MediaSettingsHomePage(ns: mediaSettingsNamespaces.first);
     }
-    return AppPage.list(title: l10n.mediaSettingsTitle, children: const [SizedBox(height: 48), MediaInstallPrompt()]);
+    return AppPage.list(title: l10n.mediaSettingsTitle, children: const [GuangyuTile(), MediaInstallPrompt()]);
   }
 }
 

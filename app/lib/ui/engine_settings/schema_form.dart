@@ -671,6 +671,7 @@ class EngineFormScaffold extends ConsumerWidget {
     required this.title,
     required this.namespaces,
     required this.builder,
+    this.before,
     this.subtitle,
     this.missingTitle,
     this.missingBody,
@@ -683,6 +684,8 @@ class EngineFormScaffold extends ConsumerWidget {
   /// The page shows when any of these is served.
   final List<String> namespaces;
   final List<Widget> Function(BuildContext context, EngineSettings settings) builder;
+  /// Device-local settings remain available even while the host is offline.
+  final Widget? before;
   final String? missingTitle;
   final String? missingBody;
   final List<Widget> Function(BuildContext context, EngineSettings settings)? actions;
@@ -699,6 +702,7 @@ class EngineFormScaffold extends ConsumerWidget {
       actions: served ? actions?.call(context, settings) ?? const [] : const [],
       subtitle: subtitleText.isEmpty ? null : Text(subtitleText),
       children: [
+        ?before,
         if (settings == null && async.hasError)
           FeatureMessage(
             icon: AppIcons.error,

@@ -62,6 +62,8 @@ import '../../state/hosts_state.dart';
 import '../../state/models_state.dart';
 import '../../state/phone_state.dart' show phoneChannelProvider, phoneProvider;
 import '../../state/sessions_state.dart';
+import '../../state/session_deletion_state.dart';
+import '../shell/drawer/session_deletion.dart' show deleteSessionsFlow, sessionDeletionDisabledReason;
 import '../../state/settings_state.dart';
 import '../../state/voice_model_state.dart';
 import '../../state/voice_settings.dart';
@@ -80,6 +82,7 @@ import '../chat/voice/voice_controller.dart';
 import '../common/app_dialog.dart';
 import '../common/app_sheet.dart';
 import '../common/brief_notice.dart';
+import '../settings/media/guangyu_page.dart';
 import '../common/empty_view.dart';
 import '../common/fade_in.dart';
 import '../common/sheet_title_bar.dart';
@@ -2794,7 +2797,18 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     return sources;
   }
 
-  Future<void> _send() => _submitLine(_input.text);
+  Future<void> _send() async {
+    final typed = _input.text.trim();
+    if (Platform.isAndroid && RegExp(r'^/光屿(?:\s|$)').hasMatch(typed)) {
+      await _openGuangyu(typed.substring(3).trim());
+      return;
+    }
+    await _submitLine(_input.text);
+  }
+
+  Future<void> _openGuangyu(String prompt) => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => GuangyuPage(initialPrompt: prompt)),
+  );
 
   /// [raw] said in her room: typed, or a view of hers answered in her log.
   Future<bool> _submitLine(String raw) async {
@@ -3106,14 +3120,29 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
       CompanionLogEntry? timed(CompanionLogEntry entry, Map<String, Object?> row) {
         final ms = row['said_at_utc'];
         final at = ms is int ? DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true) : null;
-        final screen = (row['id']! as String).startsWith(companionScreenLinePrefix);
+        final id = row['id']! as String;
+        final revision = row['source_rev']! as int;
+        final screen = id.startsWith(companionScreenLinePrefix);
+        void deleteLight() {
+          if (!mounted || _agent.running || _attachment.preparing || !identical(store, _memoryOwner?.store) || role != _attachment.characterId) {
+            throw StateError('companion/stale-log');
+          }
+          try {
+            store.deleteMessage(id: id, expectedSourceRev: revision);
+            _memoryOwner?.changed();
+          } finally {
+            if (mounted) setState(() => _savedLightLog = null);
+          }
+        }
         final words = screen && entry.speaker == CompanionLogSpeaker.her
             ? companionLogScreenWords(row['text']! as String)
             : entry.text;
         if (screen && entry.speaker == CompanionLogSpeaker.her && !companionLogHasVisibleText(words)) return null;
         return switch (entry.speaker) {
-          CompanionLogSpeaker.you => CompanionLogEntry.you(entry.text, at: at),
-          CompanionLogSpeaker.her => CompanionLogEntry.her(words, who: entry.who, at: at, screen: screen),
+          CompanionLogSpeaker.you => CompanionLogEntry.you(entry.text, at: at, deleteLight: deleteLight),
+          CompanionLogSpeaker.her => CompanionLogEntry.her(
+            words, who: entry.who, at: at, screen: screen, deleteLight: deleteLight,
+          ),
           _ => entry,
         };
       }
@@ -3365,7 +3394,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
         child: PreviewHost(
           show: _showPreview,
           child: CompanionLog(
-            key: ValueKey('log-host:$id'),
+            key: ValueKey((ref.watch(activeHostProvider), id)),
+            host: ref.watch(activeHostProvider),
             entries: companionLogFromChat(
               chat.items,
               emotions: _moves.emotionLabels,
@@ -4220,6 +4250,8 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
           ],
           if (!tiles || hiveReachable)
             (icon: AppIcons.hive, label: l10n.companionHiveHubTitle, onTap: () => run(_openHiveHub)),
+          if (Platform.isAndroid)
+            (icon: AppIcons.generateMedia, label: '光屿生图', onTap: () => run(() => unawaited(_openGuangyu(_input.text.trim())))),
           if (_sessionId != null || hasLightEntries)
             (
               icon: AppIcons.history,
@@ -4504,6 +4536,20 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
               title: l10n.companionBindSessionTitle,
               onTap: () => run(() => unawaited(_openBindSession())),
             ),
+          if (hasLightEntries)
+            SettingsTile(
+              tinted: false,
+              icon: AppIcons.delete,
+              title: '按段删除轻量聊天记录',
+              onTap: () => run(() => unawaited(_deleteLightConversation())),
+            ),
+          if (!light && _sessionId != null)
+            SettingsTile(
+              tinted: false,
+              icon: AppIcons.delete,
+              title: '删除当前完整对话',
+              onTap: () => run(() => unawaited(_deleteHostConversation()), stage: true),
+            ),
           if (hasLightEntries || (!light && _sessionId != null))
             SettingsTile(
               tinted: false,
@@ -4592,6 +4638,91 @@ class _CompanionPageState extends ConsumerState<CompanionPage>
     if (ref.exists(sessionsProvider)) unawaited(ref.read(sessionsProvider.notifier).refresh());
     if (_phoneLog) setState(() => _phoneLog = false);
     _notice(l10n.companionBindSessionDone);
+  }
+
+  Future<void> _deleteLightConversation() async {
+    final owner = _memoryOwner;
+    if (owner == null) { _notice('聊天记录仍在加载'); return; }
+    final role = _attachment.characterId;
+    final current = _currentRoom();
+    bool valid() => mounted && current() && identical(owner, _memoryOwner) && role == _attachment.characterId;
+    final groups = <(String, String?), List<MemoryRow>>{};
+    for (final row in owner.store.messages()) {
+      final session = row['session_id']! as String;
+      final character = row['character_id'] as String?;
+      if (!session.startsWith('light:') || (character != null && character != role)) continue;
+      (groups[(session, character)] ??= []).add(row);
+    }
+    if (groups.isEmpty) { _notice('没有可删除的本机轻量记录'); return; }
+    final activeSession = owner.store.lightSessionId;
+    final keys = groups.keys.toList().reversed.toList();
+    final index = await showModalBottomSheet<int>(context: context, builder: (sheet) => SafeArea(
+      child: ListView.builder(shrinkWrap: true, itemCount: keys.length, itemBuilder: (_, i) {
+        final key = keys[i];
+        final rows = groups[key]!;
+        final date = DateTime.fromMillisecondsSinceEpoch(rows.first['said_at_utc']! as int).toLocal();
+        final kind = key.$2 == null ? '旧版未分角色' : (key.$1 == activeSession ? '当前段' : '历史段');
+        return ListTile(title: Text('$kind · ${date.toString().substring(0, 16)} · ${rows.length} 条'),
+          subtitle: Text(rows.first['text']! as String, maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () => Navigator.pop(sheet, i));
+      }),
+    ));
+    if (!valid() || index == null) return;
+    final key = keys[index];
+    final rows = groups[key]!;
+    final ok = await _confirm('永久删除这段轻量对话？',
+      '将删除本机选中的 ${rows.length} 条原文及仅由它们支持的记忆，重置后续模型上下文。'
+      '${key.$2 == null ? '这段旧版记录由各角色共享。' : ''}不删除主机对话。此操作无法撤销。', confirm: '永久删除');
+    if (!valid() || !ok) return;
+    if (_agent.running || _attachment.preparing) { _notice('请等伙伴回复结束再删除'); return; }
+    try {
+      owner.store.deleteLightConversation(sessionId: key.$1, characterId: key.$2,
+        revisions: {for (final r in rows) r['id']! as String: r['source_rev']! as int});
+    } catch (_) {
+      _notice('记录已变化或删除失败，请重新选择');
+      return;
+    }
+    owner.changed();
+    if (!mounted) return;
+    setState(() => _savedLightLog = null);
+    _notice('已删除选中的轻量记录');
+  }
+
+  Future<void> _deleteHostConversation() async {
+    final id = _sessionId;
+    if (_light || id == null || _agent.running || _attachment.preparing) { _notice('请在完整对话空闲时操作'); return; }
+    final owner = captureSessionDeletionOwner(ref);
+    if (owner == null) { _notice('请先连接主机'); return; }
+    final current = _currentRoom();
+    final lease = ref.listenManual(sessionDeletionAvailableProvider, (_, _) {});
+    bool valid() => mounted && current() && owner.isCurrent(ref) && !_light;
+    try {
+      await ref.read(sessionDeletionAvailableProvider.future);
+      if (!valid() || id != _sessionId) return;
+      final reason = sessionDeletionDisabledReason(context,
+        available: ref.read(sessionDeletionAvailableProvider), busy: ref.read(sessionDeletionBusyProvider),
+        sessions: ref.read(sessionsProvider.notifier).allSessions, ids: [id]);
+      if (reason != null) { _notice(reason); return; }
+      final ok = await _confirm('先归档当前对话并新开一段？',
+        '下一步由主机再次确认永久删除旧对话。即使取消删除，旧对话也会留在归档中。伙伴独立记忆、轻量记录和工作区文件不随之删除。', confirm: '归档并继续');
+      if (!ok || !valid() || id != _sessionId || _agent.running || _attachment.preparing) return;
+      _hush();
+      await _attachment.restart();
+      if (!valid() || _sessionId == id) return;
+      setState(() { _running = false; _myLine = null; });
+      await ref.read(sessionsProvider.notifier).refresh();
+      if (!valid() || _sessionId == id) return;
+      final blocked = sessionDeletionDisabledReason(context,
+        available: ref.read(sessionDeletionAvailableProvider), busy: ref.read(sessionDeletionBusyProvider),
+        sessions: ref.read(sessionsProvider.notifier).archivedSessions, ids: [id]);
+      if (blocked != null) { _notice('未执行永久删除，请检查归档。$blocked'); return; }
+      await deleteSessionsFlow(context, ref, [id], owner: owner, archived: true);
+    } catch (_) {
+      if (mounted) _notice('无法确认删除结果，请检查主机归档');
+    } finally {
+      lease.close();
+      owner.close();
+    }
   }
 
   Future<void> _restart() async {

@@ -255,6 +255,94 @@ void _copy(BuildContext context, String text) {
   showBriefNotice(context, context.l10n.commonCopied);
 }
 
+// A reply may be split into several cached bubbles. Keep the action on the
+// original row so every part targets the same saved message, not its text.
+class CompanionLineActions extends InheritedWidget {
+  CompanionLineActions({
+    super.key,
+    required BuildContext context,
+    required String text,
+    required VoidCallback? deleteLight,
+    required Future<void> Function()? hide,
+    required Widget child,
+  }) : super(
+         child: GestureDetector(
+           onLongPress: () => _menu(context, text, deleteLight, hide),
+           child: child,
+         ),
+       );
+
+  static bool active(BuildContext context) => context.dependOnInheritedWidgetOfExactType<CompanionLineActions>() != null;
+
+  @override
+  bool updateShouldNotify(CompanionLineActions oldWidget) => false;
+
+  static Future<void> _menu(
+    BuildContext context,
+    String text,
+    VoidCallback? deleteLight,
+    Future<void> Function()? hide,
+  ) async {
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    final l10n = context.l10n;
+    final label = deleteLight != null
+        ? (zh ? '删除这条消息' : 'Delete message')
+        : (zh ? '在本机隐藏' : 'Hide on this device');
+    final remove = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(l10n.commonCopy), onTap: () => Navigator.pop(sheet, false)),
+            ListTile(title: Text(label), onTap: () => Navigator.pop(sheet, true)),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || remove == null) return;
+    if (!remove) {
+      _copy(context, text);
+      return;
+    }
+    final detail = deleteLight != null
+        ? (zh
+              ? '将从本机轻量记录中永久删除整条消息（含分开的气泡），并移除依赖它的记忆依据、重置模型历史。其他聊天记录保留，无法撤销。'
+              : 'Permanently delete this entire local message, including all its bubbles, remove dependent memory evidence and reset model history. Other messages stay. This cannot be undone.')
+        : (zh
+              ? '只在本机伙伴小屋隐藏整条消息（含分开的气泡）。主机记录、普通聊天和模型上下文不变。'
+              : 'Hide all bubbles of this message only in this device’s companion log. Host history, main chat and model context stay unchanged.');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(label),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [Text(text, maxLines: 2, overflow: TextOverflow.ellipsis), const SizedBox(height: 12), Text(detail)],
+        ),
+        scrollable: true,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: Text(label)),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+    try {
+      if (deleteLight != null) {
+        deleteLight();
+      } else {
+        await hide!();
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showBriefNotice(context, zh ? '操作失败，请重新打开记录后再试。' : 'Action failed. Reopen the log and try again.');
+      }
+    }
+  }
+}
+
 // ── Coming in ────────────────────────────────────────────────────────────
 
 /// Where a new row comes from.
@@ -402,7 +490,7 @@ class CompanionYourWords extends StatelessWidget {
         ? CompanionEven(
             text: text,
             style: style,
-            child: SelectableText(text, style: style),
+            child: CompanionLineActions.active(context) ? Text(text, style: style) : SelectableText(text, style: style),
           )
         : Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style);
     if (CompanionTalk.of(context)) {
@@ -483,21 +571,26 @@ class _CompanionHerWordsState extends State<CompanionHerWords> {
         reveal: _live,
         streaming: entry.streaming,
       );
-      words = HoldLift(
-        key: const ValueKey('words'),
-        onLongPress: () => _copy(context, widget.whole ?? entry.text),
-        child: widget.scope?.call(entry, body) ?? body,
-      );
+      final scoped = widget.scope?.call(entry, body) ?? body;
+      words = CompanionLineActions.active(context)
+          ? KeyedSubtree(key: const ValueKey('words'), child: scoped)
+          : HoldLift(
+              key: const ValueKey('words'),
+              onLongPress: () => _copy(context, widget.whole ?? entry.text),
+              child: scoped,
+            );
     } else {
       final style = AppType.chatBody(context);
       words = KeyedSubtree(
         key: const ValueKey('words'),
-        child: _live
+        child: _live && !CompanionLineActions.active(context)
             ? CompanionFreshText(entry.text, style: style)
             : CompanionEven(
                 text: entry.text,
                 style: style,
-                child: SelectableText(entry.text, style: style),
+                child: CompanionLineActions.active(context)
+                    ? Text(entry.text, style: style)
+                    : SelectableText(entry.text, style: style),
               ),
       );
     }

@@ -26,6 +26,7 @@ import '../../engine_settings/field_sheets.dart';
 import '../../engine_settings/schema_form.dart';
 import '../../features/feature_widgets.dart';
 import '../settings_widgets.dart';
+import 'guangyu_page.dart';
 import 'media_service_detail_page.dart';
 import 'media_shared.dart';
 
@@ -40,6 +41,7 @@ class MediaSettingsHomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => EngineFormScaffold(
     title: context.l10n.mediaSettingsTitle,
     namespaces: [ns],
+    before: const GuangyuTile(),
     builder: (context, settings) => [MediaSettingsHome(ns: ns, settings: settings)],
   );
 }

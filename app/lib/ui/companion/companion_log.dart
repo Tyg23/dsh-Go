@@ -8,6 +8,7 @@
 // keeps the whole-screen veil ([CompanionLogLayout.page]).
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:ui' show ImageFilter;
 
@@ -15,9 +16,11 @@ import 'package:flutter/gestures.dart' show DeviceGestureSettings;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/hosts_state.dart' show HostRef;
 import '../chat/widgets/tool_images.dart' show ToolImages;
 import '../common/edge_fade.dart';
 import '../common/expand_reveal.dart';
@@ -81,6 +84,7 @@ class CompanionLog extends StatefulWidget {
     this.onExpand,
     this.activity,
     this.richScope,
+    this.host,
     this.sessionId,
     this.bottomInset = 0,
     this.halfTop = companionLogHalfTop,
@@ -97,6 +101,7 @@ class CompanionLog extends StatefulWidget {
   });
 
   final List<CompanionLogEntry> entries;
+  final HostRef? host;
 
   /// The veil over the stage, top to bottom; null: 伙伴小屋's night blue.
   /// A page with its own look (the tavern's 视觉小说) passes its colours.
@@ -316,9 +321,40 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
   bool get _veil => widget.layout == CompanionLogLayout.page;
   bool get _full => widget.layout == CompanionLogLayout.full;
 
+  Set<int> _hidden = const {};
+
+  // The log is keyed by host and session. Never persist the words themselves.
+  String get _hiddenKey {
+    final host = widget.host!;
+    return 'companion.hidden.${jsonEncode([host.kind.name, host.id, widget.sessionId])}';
+  }
+
+  Future<void> _loadHidden() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final saved = prefs.getStringList(_hiddenKey);
+    if (saved != null) setState(() => _hidden = saved.map(int.parse).toSet());
+  }
+
+  Future<void> _hide(int seq) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final next = {..._hidden, seq};
+    if (!await prefs.setStringList(_hiddenKey, [for (final value in next) '$value'])) {
+      throw StateError('companion/hide-failed');
+    }
+    if (mounted) {
+      setState(() {
+        _left = null;
+        _hidden = next;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.host != null && widget.sessionId != null) unawaited(_loadHidden());
     _level = AnimationController(vsync: this, value: _full ? 1 : 0)..addListener(_rose);
     _fold = AnimationController(vsync: this)..addListener(_carry);
     _ripple = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
@@ -622,11 +658,11 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
 
   /// What the process toggle, filter, and search leave.
   List<CompanionLogEntry> get _shown {
-    final base = widget.showProcess
+    final base = widget.showProcess && _hidden.isEmpty
         ? widget.entries
         : [
             for (final entry in widget.entries)
-              if (_visibleUnderProcessToggle(entry)) entry,
+              if (!_hidden.contains(entry.hostSeq) && _visibleUnderProcessToggle(entry)) entry,
           ];
     if (!_narrowed) return base;
     final query = _query.trim().toLowerCase();
@@ -820,7 +856,7 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
     // or yesterday's by when it is drawn.
     final made = entry == null || entry.streaming || entry.rich || row.stamp != null || !row.said
         ? null
-        : (entry, entry.screen, row.gap, row.follows, row.followed, fresh, _bubbles);
+        : (entry, entry.hostSeq, entry.deleteLight, entry.screen, row.gap, row.follows, row.followed, fresh, _bubbles);
     if (made != null) {
       if (_drawn[row.key] case (final before, final drawn) when before == made) return drawn;
     }
@@ -842,12 +878,31 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
             CompanionLogTime(at: at, newDay: row.newDay, first: row.key == _rows.first.key)
           else
             SizedBox(height: row.gap),
-          _body(row),
+          _withActions(entry, _body(row)),
         ],
       ),
     );
     if (made != null) _drawn[row.key] = (made, drawn);
     return drawn;
+  }
+
+  Widget _withActions(CompanionLogEntry? entry, Widget child) {
+    if (entry == null || entry.streaming) return child;
+    final seq = entry.hostSeq;
+    final canHide = widget.host != null && widget.sessionId != null && seq != null && seq >= 0;
+    if (entry.deleteLight == null && !canHide) return child;
+    return CompanionLineActions(
+      context: context,
+      text: entry.text,
+      deleteLight: entry.deleteLight == null
+          ? null
+          : () {
+              _left = null;
+              entry.deleteLight!();
+            },
+      hide: canHide ? () => _hide(seq) : null,
+      child: child,
+    );
   }
 
   Widget _body(CompanionLogRow row) {

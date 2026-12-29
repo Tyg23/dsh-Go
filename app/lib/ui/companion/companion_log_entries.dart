@@ -44,6 +44,8 @@ class CompanionLogEntry {
     this.who,
     this.tone,
     this.messageId,
+    this.hostSeq,
+    this.deleteLight,
     this.at,
     this.screen = false,
     this.streaming = false,
@@ -54,7 +56,7 @@ class CompanionLogEntry {
        toolEntry = null,
        files = null;
 
-  const CompanionLogEntry.you(this.text, {this.at})
+  const CompanionLogEntry.you(this.text, {this.at, this.hostSeq, this.deleteLight})
     : speaker = CompanionLogSpeaker.you,
       code = false,
       who = null,
@@ -71,6 +73,8 @@ class CompanionLogEntry {
   /// process visibility is enabled.
   const CompanionLogEntry.thinking(this.text, {this.streaming = false, this.duration, this.at, this.messageId})
     : speaker = CompanionLogSpeaker.thinking,
+      hostSeq = null,
+      deleteLight = null,
       code = false,
       who = null,
       tone = null,
@@ -92,6 +96,8 @@ class CompanionLogEntry {
   /// [toolEntry] carries structured metadata for rich expandable tool cards.
   const CompanionLogEntry.did(this.text, {this.code = false, this.tool, this.toolEntry, this.at})
     : speaker = CompanionLogSpeaker.narration,
+      hostSeq = null,
+      deleteLight = null,
       who = null,
       tone = null,
       messageId = null,
@@ -125,6 +131,8 @@ class CompanionLogEntry {
   /// Files a turn of hers left on the host; [text] is their names.
   CompanionLogEntry.files(TurnArtifacts this.files)
     : speaker = CompanionLogSpeaker.files,
+      hostSeq = null,
+      deleteLight = null,
       text = files.files.map((file) => file.name).join('、'),
       code = false,
       who = null,
@@ -140,6 +148,8 @@ class CompanionLogEntry {
   /// A room in the hive she opened for the person; [text] is its id.
   const CompanionLogEntry.room(this.text)
     : speaker = CompanionLogSpeaker.room,
+      hostSeq = null,
+      deleteLight = null,
       code = false,
       who = null,
       tone = null,
@@ -154,6 +164,8 @@ class CompanionLogEntry {
 
   final CompanionLogSpeaker speaker;
   final String text;
+  final int? hostSeq;
+  final VoidCallback? deleteLight;
 
   /// Narration whose subject is a command or a path (set in monospace).
   final bool code;
@@ -479,9 +491,9 @@ CompanionLogEntry? _entryOf(
     case UserChatItem(:final text, :final time):
       final said = companionSaidText(withoutAppNotes(text));
       // A view of hers answered: what was picked, as the chat shows it.
-      return said.isEmpty ? null : CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time);
+      return said.isEmpty ? null : CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time, hostSeq: item.seq);
     case AssistantChatItem(:final id, :final text, :final streaming, :final time, :final screenLine):
-      return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time, screen: screenLine);
+      return _her(text, emotions, actions, streaming: streaming, messageId: id, hostSeq: item.seq, at: time, screen: screenLine);
     case ToolChatItem(name: 'companion_hive_start' || 'hive_start', :final resultText) when _roomOf(resultText) != null:
       return CompanionLogEntry.room(_roomOf(resultText)!);
     case ToolChatItem():
@@ -540,6 +552,7 @@ CompanionLogEntry? _her(
   Map<String, String> actions, {
   bool streaming = false,
   String? messageId,
+  int? hostSeq,
   DateTime? at,
   bool screen = false,
 }) {
@@ -555,6 +568,7 @@ CompanionLogEntry? _her(
   return CompanionLogEntry.her(
     _looksRich(markup) ? markup : words,
     messageId: messageId,
+    hostSeq: hostSeq,
     at: at,
     screen: screen,
     streaming: streaming,

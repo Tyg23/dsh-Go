@@ -5,6 +5,7 @@
 // floating-composer height sync and the "content scrolls under glass" layout.
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -32,6 +33,8 @@ import '../remote/agents_page.dart' show AgentsPage;
 import '../speech/voice_call_page.dart';
 import '../../state/agents_state.dart' show subagentParentProvider;
 import '../../state/attachments.dart';
+import '../../media/guangyu_prefs.dart';
+import '../settings/media/guangyu_page.dart';
 import '../../state/balance_state.dart';
 import '../../state/chat_error_text.dart';
 import '../../state/chat_state.dart';
@@ -828,6 +831,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // With attachments or a quote the line is a message, even if it starts
     // with "/".
     if (drafts.isEmpty && quote == null && generate == null) {
+      if (defaultTargetPlatform == TargetPlatform.android && RegExp(r'^/光屿(?:\s|$)').hasMatch(typed)) {
+        await _openGuangyu(typed.substring(3).trim(), command: true);
+        return;
+      }
       final input = parseSlashInput(text);
       // A bare "/": the palette is open, the person picks a row.
       if (input != null && !input.hasArgs && input.token.isEmpty) return;
@@ -1233,6 +1240,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // ---------------------------------------------------------------------------
   // 附件
 
+  Future<void> _openGuangyu(String prompt, {bool command = false}) async {
+    final scope = _draftScope;
+    final original = _input.text;
+    final host = ref.read(activeHostProvider);
+    final png = await Navigator.of(context).push(MaterialPageRoute<Uint8List>(
+      builder: (_) => GuangyuPage(initialPrompt: prompt, returnImage: true),
+    ));
+    if (!mounted || png == null || !identical(scope, _draftScope) || host != ref.read(activeHostProvider)) return;
+    final previous = _drafts.length;
+    _addDrafts([DraftAttachment.sniff('Guangyu-${DateTime.now().millisecondsSinceEpoch}.png', png)]);
+    if (command && _drafts.length > previous && _input.text == original) _input.clear();
+  }
+
   Future<void> _attach() async {
     final room = maxAttachments - _drafts.length;
     final client = ref.read(activeConnectionProvider).value?.client;
@@ -1261,7 +1281,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         files: canStageFiles(ref.read(activeConnectionProvider).value, ref.read(activeHostProvider)),
         sessionId: sessionId,
         contextUse: (fraction: usage?.contextFraction, used: usage?.contextTokens, window: usage?.contextWindow),
-        generate: ref.read(mediaPluginProvider) != MediaPluginState.absent,
+        generate: defaultTargetPlatform == TargetPlatform.android || ref.read(mediaPluginProvider) != MediaPluginState.absent,
         call: !isDesktop,
       );
       if (choice is CallChoice) {
@@ -1273,6 +1293,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         return;
       }
       if (choice is GenerateChoice) {
+        if (defaultTargetPlatform == TargetPlatform.android && ownsDraft()) {
+          final prefs = await GuangyuPrefs.load();
+          if (!mounted || !ownsDraft()) return;
+          final other = ref.read(mediaPluginProvider) != MediaPluginState.absent;
+          if (!other || prefs.enabled) {
+            final useStudio = !other ? true : await showModalBottomSheet<bool>(
+              context: context,
+              builder: (sheet) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ListTile(leading: const Icon(Icons.palette_outlined), title: const Text('光屿 · ComfyUI'),
+                  subtitle: Text(prefs.preset ?? '智能匹配'), onTap: () => Navigator.pop(sheet, true)),
+                ListTile(leading: const Icon(Icons.collections_outlined), title: const Text('其他图像与视频渠道'),
+                  onTap: () => Navigator.pop(sheet, false)),
+              ])),
+            );
+            if (!mounted || !ownsDraft() || useStudio == null) return;
+            if (useStudio) {
+              await _openGuangyu(_input.text.trim());
+              return;
+            }
+          }
+        }
         if (ownsDraft()) _enterGenerate();
         return;
       }

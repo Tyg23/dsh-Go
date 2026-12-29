@@ -253,11 +253,11 @@ internal class TalkView(
         if (rows.isEmpty()) return
         val open = anchor
         anchor = null
-        fun plain(s: CharSequence) = s.replace(BLANKS, " ").trim().removeSuffix("…")
+        fun plain(s: CharSequence) = s.trimEnd('\n', '\uFFFC').replace(BLANKS, " ").trim().removeSuffix("…")
         val at = if (open == null) -1 else plain(open.text).let { shown -> rows.indexOfLast { !it.user && plain(it.text).startsWith(shown) } }
         val before = if (at >= 0) rows.subList(0, at) else rows
         if (at >= 0 && open != null) {
-            open.text = rows[at].text
+            if (open.text.toString().trimEnd('\n', '\uFFFC') != rows[at].text) open.text = rows[at].text
             photos.bind(open, rows[at].id)
         }
         // Asked nothing in particular: the last exchange, not her last words alone.
@@ -275,9 +275,8 @@ internal class TalkView(
         for (view in here) put(view, view.tag == MINE)
         start = current
         point()
-        if (motion && current > 0) for (i in 0 until current) {
-            log.getChildAt(i).apply { alpha = 0f; animate().alpha(1f).setStartDelay(120L).setDuration(200L).start() }
-        }
+        // Only the travelling bubble may draw outside the viewport during the handoff.
+        if (opening) for (i in 0 until current) log.getChildAt(i).alpha = 0f
         hint()
     }
 
@@ -398,7 +397,7 @@ internal class TalkView(
     fun open(from: ScreenRect?) {
         anchor = live.values.firstOrNull()
         if (!motion) return
-        opening = true
+        opening = from != null
         val hers = anchor
         line.alpha = 0f
         hers?.alpha = if (from == null) 0f else 1f
@@ -411,7 +410,11 @@ internal class TalkView(
                 line.scaleX = 0.4f
                 line.scaleY = 0.86f
                 line.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(if (from == null) 0L else 70L)
-                    .setDuration(320L).setInterpolator(OverlayMotion.glide).withEndAction { opening = false; scroll.invalidate() }.start()
+                    .setDuration(320L).setInterpolator(OverlayMotion.glide).withEndAction {
+                        opening = false
+                        for (i in 0 until start) log.getChildAt(i).alpha = 1f
+                        scroll.invalidate()
+                    }.start()
                 if (hers == null) return true
                 if (from == null) {
                     arrive(hers, mine = false, after = 0L)
@@ -471,22 +474,27 @@ internal class TalkView(
             clipChildren = false
             overScrollMode = OVER_SCROLL_NEVER
             addView(log, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            log.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
-                val grown = (b - t) - (ob - ot)
-                if (!followEnd) return@addOnLayoutChangeListener
-                toEnd()
-                // What was there glides up to make room; the newest comes out from behind the line.
-                if (grown > 0 && ob > ot && motion && !opening && isShown) {
-                    log.animate().cancel()
-                    log.translationY += grown
-                    // The clip above is drawn, not laid out: it has to be drawn again on the way.
-                    log.animate().translationY(0f).setDuration(280L).setInterpolator(OverlayMotion.glide)
-                        .setUpdateListener { invalidate() }.start()
-                }
-            }
         }
 
-        private fun toEnd() = scrollTo(0, log.height)
+        private var lastRow: View? = null
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            val previous = lastRow
+            lastRow = log.getChildAt(log.childCount - 1)
+            if (!followEnd) return
+            // ScrollView can clamp its position during layout. Pin only after both sizes are final.
+            scrollTo(0, log.height)
+            // Only slide in rows appended below the old tail. History and thumbnails can grow
+            // the log by several screens without adding a single new message.
+            if (previous == null || previous.parent !== log || previous === lastRow || !motion || opening || !isShown) return
+            val appended = log.height - previous.bottom
+            if (appended <= 0) return
+            log.animate().cancel()
+            log.translationY += appended
+            log.animate().translationY(0f).setDuration(280L).setInterpolator(OverlayMotion.glide)
+                .setUpdateListener { invalidate() }.start()
+        }
 
         override fun getBottomFadingEdgeStrength() = 0f
 
@@ -516,12 +524,12 @@ internal class TalkView(
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
             // The lower edge is what stays: a taller view shows more above.
-            if (followEnd) toEnd() else if (oldh > 0) scrollBy(0, oldh - h)
+            if (!followEnd && oldh > 0) scrollBy(0, oldh - h)
         }
 
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
             super.onScrollChanged(l, t, oldl, oldt)
-            if (!touching) return
+            if (!touching || isInLayout) return
             followEnd = !canScrollVertically(1)
             if (t < oldt && start > 0) pullDown()
         }
