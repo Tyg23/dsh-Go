@@ -1,0 +1,81 @@
+name: Personal ARM64 APK
+on:
+  push:
+    branches: [personal-apk]
+    paths: ['.github/workflows/personal-apk.yml']
+permissions: {}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out exact source without credentials
+        run: |
+          git init src
+          cd src
+          git fetch --depth 1 https://github.com/Tyg23/dsh-Go.git "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Build original ARM64 release with temporary signature
+        working-directory: src
+        shell: bash
+        run: |
+          set -eo pipefail
+          trap 'df -h .; df -i .' EXIT
+          df -h .
+          for dir in /usr/share/dotnet /usr/local/lib/android/sdk/system-images /opt/ghc; do
+            if [[ -d "$dir" && "$(realpath "$dir")" == "$dir" ]]; then sudo rm -rf -- "$dir"; fi
+          done
+          df -h .
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          echo 'gradle.startParameter.showStacktrace = org.gradle.api.logging.configuration.ShowStacktrace.ALWAYS' > "${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/diagnostics.gradle"
+          sed -i 's|storage[.]flutter-io[.]cn|storage.googleapis.com|g;s|pub[.]flutter-io[.]cn|pub.dev|g;s|curl -fL --retry 3|curl -fL --retry 5 --retry-all-errors --connect-timeout 30|g' tooling/setup-toolchain.sh
+          bash tooling/setup-toolchain.sh
+          source tooling/env.sh
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" ANDROID_NDK="$ANDROID_NDK_HOME"
+          if ! test -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;28.2.13676358'
+          fi
+          grep -Eq '^Pkg.Revision *= *28[.]2[.]13676358$' "$ANDROID_NDK_HOME/source.properties"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --version
+          curl -fL --retry 4 --retry-all-errors -o official.apk https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.3.3/dsh-go-2.3.3-arm64.apk
+          python3 - <<'PYTHON'
+          import zipfile,json,pathlib,hashlib,shutil
+          apk=pathlib.Path('official.apk')
+          with apk.open('rb') as f:
+              if hashlib.file_digest(f,'sha256').hexdigest()!='247c73755d1a64f140fee799ac086170dee08ac05acbdc6b3dfd4bf190bf97fd': raise ValueError('release digest mismatch')
+          abi='arm64-v8a'
+          root=pathlib.Path('runtime/out')/abi
+          with zipfile.ZipFile(apk) as z:
+              manifest=json.loads(z.read('assets/runtime/manifest.json'))
+              if manifest['abi']!=abi: raise ValueError('wrong ABI')
+              files=['manifest.json']+([manifest['rootfs']] if 'rootfs' in manifest else [x['asset'] for x in manifest['layers'].values()])
+              for names,src,dst in [(files,'assets/runtime','assets/runtime'),(manifest['jniLibs'],'lib/'+abi,'jniLibs/'+abi)]:
+                  target=root/dst;target.mkdir(parents=True,exist_ok=True)
+                  for name in names:
+                      if pathlib.Path(name).name!=name or name in ('.','..'): raise ValueError(name)
+                      with z.open(src+'/'+name) as inp,(target/name).open('xb') as out: shutil.copyfileobj(inp,out)
+          PYTHON
+          python3 -I tooling/check_runtime_bundle.py arm64
+          sed -i -e 's/-Xmx2560m/-Xmx8192m/' -e 's/-Xmx1536m/-Xmx2048m/' -e 's/^org.gradle.parallel=true$/org.gradle.parallel=false/' app/android/gradle.properties
+          printf '\norg.gradle.workers.max=2\n' >> app/android/gradle.properties
+          free -h
+          git diff --exit-code -- app/lib app/android/app
+          bash tooling/build-apk.sh -f arm64 --no-companion
+          cp app/build/app/outputs/flutter-apk/app-arm64-release.apk ../presign.apk
+          cd ..
+          signer=$(ls -1v "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$signer" verify --print-certs presign.apk
+          "$(dirname "$signer")/aapt2" dump badging presign.apk > badge.txt
+          grep -F "package: name='io.github.ccch1mneyyy.dsh_app'" badge.txt
+          sha256sum presign.apk > presign.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: personal-arm64
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            presign.apk
+            presign.sha256
+            badge.txt
