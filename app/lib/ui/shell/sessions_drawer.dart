@@ -44,7 +44,7 @@ import '../bots/bots_page.dart' show BotsPage, UnreadBadge, showBotShortcuts;
 import '../chat/media/media_format.dart' show chatTitleShown;
 import '../companion/companion_drawer_row.dart';
 import '../companion/companion_page.dart';
-import '../ui/companion/companion_navigation.dart';
+import '../companion/companion_navigation.dart';
 import '../common/app_sheet.dart';
 import '../common/empty_view.dart';
 import '../common/pressable.dart';
