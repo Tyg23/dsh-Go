@@ -8,7 +8,6 @@
 // keeps the whole-screen veil ([CompanionLogLayout.page]).
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' show max, min;
 import 'dart:ui' show ImageFilter;
 
@@ -16,11 +15,11 @@ import 'package:flutter/gestures.dart' show DeviceGestureSettings;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderSliverMultiBoxAdaptor;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
-import '../../state/hosts_state.dart' show HostRef;
+import '../../state/draft_store.dart' show ChatDraftOwner;
+import '../chat/widgets/attachments.dart' show SentAttachments;
 import '../chat/widgets/tool_images.dart' show ToolImages;
 import '../common/edge_fade.dart';
 import '../common/expand_reveal.dart';
@@ -84,8 +83,8 @@ class CompanionLog extends StatefulWidget {
     this.onExpand,
     this.activity,
     this.richScope,
-    this.host,
     this.sessionId,
+    this.sessionOwner,
     this.bottomInset = 0,
     this.halfTop = companionLogHalfTop,
     this.onPortrait,
@@ -101,7 +100,6 @@ class CompanionLog extends StatefulWidget {
   });
 
   final List<CompanionLogEntry> entries;
-  final HostRef? host;
 
   /// The veil over the stage, top to bottom; null: 伙伴小屋's night blue.
   /// A page with its own look (the tavern's 视觉小说) passes its colours.
@@ -147,6 +145,7 @@ class CompanionLog extends StatefulWidget {
 
   /// The host conversation (full mode): the files her turns left open from it.
   final String? sessionId;
+  final ChatDraftOwner? sessionOwner;
 
   /// Kept clear at the bottom for the room's input over the drawer.
   final double bottomInset;
@@ -321,40 +320,9 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
   bool get _veil => widget.layout == CompanionLogLayout.page;
   bool get _full => widget.layout == CompanionLogLayout.full;
 
-  Set<int> _hidden = const {};
-
-  // The log is keyed by host and session. Never persist the words themselves.
-  String get _hiddenKey {
-    final host = widget.host!;
-    return 'companion.hidden.${jsonEncode([host.kind.name, host.id, widget.sessionId])}';
-  }
-
-  Future<void> _loadHidden() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    final saved = prefs.getStringList(_hiddenKey);
-    if (saved != null) setState(() => _hidden = saved.map(int.parse).toSet());
-  }
-
-  Future<void> _hide(int seq) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    final next = {..._hidden, seq};
-    if (!await prefs.setStringList(_hiddenKey, [for (final value in next) '$value'])) {
-      throw StateError('companion/hide-failed');
-    }
-    if (mounted) {
-      setState(() {
-        _left = null;
-        _hidden = next;
-      });
-    }
-  }
-
   @override
   void initState() {
     super.initState();
-    if (widget.host != null && widget.sessionId != null) unawaited(_loadHidden());
     _level = AnimationController(vsync: this, value: _full ? 1 : 0)..addListener(_rose);
     _fold = AnimationController(vsync: this)..addListener(_carry);
     _ripple = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
@@ -383,7 +351,9 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
     }
     // Her ball is the full log's alone: a finger still on it moves her no more.
     if (!_full || widget.onOrbFrame == null) _framing = _frameMoving = false;
-    if (widget.name != old.name) _drawn.clear();
+    if (widget.name != old.name || widget.sessionId != old.sessionId || widget.sessionOwner != old.sessionOwner) {
+      _drawn.clear();
+    }
     if (widget.bubbles != _bubbles) unawaited(_reset());
     _settle();
   }
@@ -658,11 +628,11 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
 
   /// What the process toggle, filter, and search leave.
   List<CompanionLogEntry> get _shown {
-    final base = widget.showProcess && _hidden.isEmpty
+    final base = widget.showProcess
         ? widget.entries
         : [
             for (final entry in widget.entries)
-              if (!_hidden.contains(entry.hostSeq) && _visibleUnderProcessToggle(entry)) entry,
+              if (_visibleUnderProcessToggle(entry)) entry,
           ];
     if (!_narrowed) return base;
     final query = _query.trim().toLowerCase();
@@ -681,6 +651,12 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
 
   static bool _matchesQuery(CompanionLogEntry entry, String query) {
     if (entry.text.toLowerCase().contains(query)) return true;
+    if (entry.sent case final sent?) {
+      if (sent.images.any((i) => i.name?.toLowerCase().contains(query) == true) ||
+          sent.files.any((f) => f.name?.toLowerCase().contains(query) == true)) {
+        return true;
+      }
+    }
     final tool = entry.toolEntry;
     if (tool == null) return false;
     if (tool.verb.toLowerCase().contains(query)) return true;
@@ -856,7 +832,7 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
     // or yesterday's by when it is drawn.
     final made = entry == null || entry.streaming || entry.rich || row.stamp != null || !row.said
         ? null
-        : (entry, entry.hostSeq, entry.deleteLight, entry.screen, row.gap, row.follows, row.followed, fresh, _bubbles);
+        : (entry, entry.screen, row.gap, row.follows, row.followed, fresh, _bubbles);
     if (made != null) {
       if (_drawn[row.key] case (final before, final drawn) when before == made) return drawn;
     }
@@ -875,34 +851,15 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
         mainAxisSize: MainAxisSize.min,
         children: [
           if (row.stamp case final at?)
-            CompanionLogTime(at: at, newDay: row.newDay, first: row.key == _rows.first.key)
+            CompanionLogTime(at: at, newDay: row.newDay, newChat: row.newChat, first: row.key == _rows.first.key)
           else
             SizedBox(height: row.gap),
-          _withActions(entry, _body(row)),
+          _body(row),
         ],
       ),
     );
     if (made != null) _drawn[row.key] = (made, drawn);
     return drawn;
-  }
-
-  Widget _withActions(CompanionLogEntry? entry, Widget child) {
-    if (entry == null || entry.streaming) return child;
-    final seq = entry.hostSeq;
-    final canHide = widget.host != null && widget.sessionId != null && seq != null && seq >= 0;
-    if (entry.deleteLight == null && !canHide) return child;
-    return CompanionLineActions(
-      context: context,
-      text: entry.text,
-      deleteLight: entry.deleteLight == null
-          ? null
-          : () {
-              _left = null;
-              entry.deleteLight!();
-            },
-      hide: canHide ? () => _hide(seq) : null,
-      child: child,
-    );
   }
 
   Widget _body(CompanionLogRow row) {
@@ -922,10 +879,24 @@ class _CompanionLogState extends State<CompanionLog> with TickerProviderStateMix
     final entry = row.entry;
     switch (entry?.speaker) {
       case CompanionLogSpeaker.you:
-        return Semantics(
+        final words = Semantics(
           label: '${context.l10n.companionLogYou}：${entry!.text}',
           excludeSemantics: true,
           child: CompanionYourWords(text: entry.text, follows: row.follows, followed: row.followed),
+        );
+        final sent = entry.sent;
+        final id = widget.sessionId;
+        if (sent == null || id == null) return words;
+        final media = SentAttachments.echoed(
+          sessionId: id,
+          owner: widget.sessionOwner,
+          images: sent.images,
+          files: sent.files,
+        );
+        if (entry.text.isEmpty) return media;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [media, const SizedBox(height: 4), words],
         );
       case null || CompanionLogSpeaker.her:
         final words = _bubbles

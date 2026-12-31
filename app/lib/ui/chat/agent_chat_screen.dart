@@ -1172,7 +1172,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                             onLoadEarlier: view.hasEarlier && view.connected ? controller.loadEarlier : null,
                             loadingEarlier: view.loadingEarlier,
                             sessionId: extSessionId,
-                            cwd: view.cwd,
                             backend: view.backendId,
                             onRespond: controller.respond,
                             onAllowAlways: controller.allowAlways,

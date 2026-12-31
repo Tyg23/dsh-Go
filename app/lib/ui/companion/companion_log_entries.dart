@@ -44,8 +44,7 @@ class CompanionLogEntry {
     this.who,
     this.tone,
     this.messageId,
-    this.hostSeq,
-    this.deleteLight,
+    this.lightSessionId,
     this.at,
     this.screen = false,
     this.streaming = false,
@@ -54,9 +53,10 @@ class CompanionLogEntry {
        duration = null,
        tool = null,
        toolEntry = null,
+       sent = null,
        files = null;
 
-  const CompanionLogEntry.you(this.text, {this.at, this.hostSeq, this.deleteLight})
+  const CompanionLogEntry.you(this.text, {this.at, this.lightSessionId, this.sent})
     : speaker = CompanionLogSpeaker.you,
       code = false,
       who = null,
@@ -73,8 +73,8 @@ class CompanionLogEntry {
   /// process visibility is enabled.
   const CompanionLogEntry.thinking(this.text, {this.streaming = false, this.duration, this.at, this.messageId})
     : speaker = CompanionLogSpeaker.thinking,
-      hostSeq = null,
-      deleteLight = null,
+      lightSessionId = null,
+      sent = null,
       code = false,
       who = null,
       tone = null,
@@ -96,8 +96,8 @@ class CompanionLogEntry {
   /// [toolEntry] carries structured metadata for rich expandable tool cards.
   const CompanionLogEntry.did(this.text, {this.code = false, this.tool, this.toolEntry, this.at})
     : speaker = CompanionLogSpeaker.narration,
-      hostSeq = null,
-      deleteLight = null,
+      lightSessionId = null,
+      sent = null,
       who = null,
       tone = null,
       messageId = null,
@@ -131,8 +131,8 @@ class CompanionLogEntry {
   /// Files a turn of hers left on the host; [text] is their names.
   CompanionLogEntry.files(TurnArtifacts this.files)
     : speaker = CompanionLogSpeaker.files,
-      hostSeq = null,
-      deleteLight = null,
+      lightSessionId = null,
+      sent = null,
       text = files.files.map((file) => file.name).join('、'),
       code = false,
       who = null,
@@ -148,8 +148,8 @@ class CompanionLogEntry {
   /// A room in the hive she opened for the person; [text] is its id.
   const CompanionLogEntry.room(this.text)
     : speaker = CompanionLogSpeaker.room,
-      hostSeq = null,
-      deleteLight = null,
+      lightSessionId = null,
+      sent = null,
       code = false,
       who = null,
       tone = null,
@@ -164,8 +164,6 @@ class CompanionLogEntry {
 
   final CompanionLogSpeaker speaker;
   final String text;
-  final int? hostSeq;
-  final VoidCallback? deleteLight;
 
   /// Narration whose subject is a command or a path (set in monospace).
   final bool code;
@@ -178,6 +176,9 @@ class CompanionLogEntry {
   /// Her reply in the host conversation it came from (full mode): it reads as
   /// the chat reads it, and a view in it answers there.
   final String? messageId;
+
+  /// A saved light conversation. Process entries do not start a new one.
+  final String? lightSessionId;
 
   /// When it was said, when known: the full log marks the long pauses.
   final DateTime? at;
@@ -197,6 +198,9 @@ class CompanionLogEntry {
   /// Rich tool snapshot for [CompanionProcessCard].
   final CompanionToolEntry? toolEntry;
 
+  /// Only attachment references. The prompt can also contain private app notes.
+  final ({List<ImageAttachment> images, List<FileAttachment> files})? sent;
+
   final TurnArtifacts? files;
 
   /// More than words: drawn as the chat draws it.
@@ -204,7 +208,10 @@ class CompanionLogEntry {
 
   /// Something to look at (the log's 图片和文件).
   bool get media =>
-      files != null || tool != null || (speaker == CompanionLogSpeaker.her && messageId != null && text.contains('!['));
+      sent != null ||
+      files != null ||
+      tool != null ||
+      (speaker == CompanionLogSpeaker.her && messageId != null && text.contains('!['));
 
   /// Hive room cards and Hive tool invocations (the log's 蜂巢 filter).
   bool get isHive => speaker == CompanionLogSpeaker.room || (toolEntry?.isHiveTool ?? false);
@@ -231,6 +238,7 @@ class CompanionLogEntry {
       other is CompanionLogEntry &&
       other.speaker == speaker &&
       other.text == text &&
+      other.sent == sent &&
       other.code == code &&
       other.who == who &&
       other.tone == tone &&
@@ -242,6 +250,7 @@ class CompanionLogEntry {
   int get hashCode => Object.hash(
     speaker,
     text,
+    sent,
     code,
     who,
     tone,
@@ -488,12 +497,14 @@ CompanionLogEntry? _entryOf(
   String? Function(String roomId)? roomTitleFor,
 }) {
   switch (item) {
-    case UserChatItem(:final text, :final time):
+    case UserChatItem(:final text, :final time, :final images, :final files):
       final said = companionSaidText(withoutAppNotes(text));
+      final sent = images.isEmpty && files.isEmpty ? null : (images: images, files: files);
+      if (said.isEmpty && sent == null) return null;
       // A view of hers answered: what was picked, as the chat shows it.
-      return said.isEmpty ? null : CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time, hostSeq: item.seq);
+      return CompanionLogEntry.you(dshUiReplyChip(said) ?? said, at: time, sent: sent);
     case AssistantChatItem(:final id, :final text, :final streaming, :final time, :final screenLine):
-      return _her(text, emotions, actions, streaming: streaming, messageId: id, hostSeq: item.seq, at: time, screen: screenLine);
+      return _her(text, emotions, actions, streaming: streaming, messageId: id, at: time, screen: screenLine);
     case ToolChatItem(name: 'companion_hive_start' || 'hive_start', :final resultText) when _roomOf(resultText) != null:
       return CompanionLogEntry.room(_roomOf(resultText)!);
     case ToolChatItem():
@@ -552,7 +563,6 @@ CompanionLogEntry? _her(
   Map<String, String> actions, {
   bool streaming = false,
   String? messageId,
-  int? hostSeq,
   DateTime? at,
   bool screen = false,
 }) {
@@ -568,7 +578,6 @@ CompanionLogEntry? _her(
   return CompanionLogEntry.her(
     _looksRich(markup) ? markup : words,
     messageId: messageId,
-    hostSeq: hostSeq,
     at: at,
     screen: screen,
     streaming: streaming,
