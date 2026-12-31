@@ -61,6 +61,7 @@ class AgentChatList extends ConsumerStatefulWidget {
     this.bottomPadding = 0,
     this.scrolledUnder,
     this.sessionId,
+    this.cwd,
     this.backend = 'dsh',
   });
 
@@ -117,6 +118,8 @@ class AgentChatList extends ConsumerStatefulWidget {
 
   /// Canonical `ext:<backend>:<sessionId>` scope for native message menus and fences.
   final String? sessionId;
+
+  final String? cwd;
 
   /// Active external agent backend id (`claude`, `codex`, `acp:agy`, …).
   final String backend;
@@ -325,7 +328,7 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
     final stamp = replyStampOf(item);
     return _AgentReplyScope(
       sessionId: widget.sessionId,
-      workspace: widget.workspace,
+      cwd: widget.cwd,
       messageId: item.id,
       backend: widget.backend,
       builder: (fenceKey) => AssistantMessage(
@@ -443,14 +446,14 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
 class _AgentReplyScope extends ConsumerWidget {
   const _AgentReplyScope({
     required this.sessionId,
-    required this.workspace,
+    required this.cwd,
     required this.messageId,
     required this.backend,
     required this.builder,
   });
 
   final String? sessionId;
-  final AgentWorkspace? workspace;
+  final String? cwd;
   final String messageId;
   final String backend;
   final Widget Function(String fenceKey) builder;
@@ -463,8 +466,7 @@ class _AgentReplyScope extends ConsumerWidget {
             nativeMessageFencesProvider(backend).select((fences) => fences.map((f) => '${f.package}/${f.id}').join(',')),
           );
     final message = NativeMessageScope(sessionId: sessionId, messageId: messageId, backend: backend, child: builder(fenceKey));
-    final workspace = this.workspace;
-    if (workspace == null) return message;
-    return MarkdownImageScope(sessionId: workspace.id, baseDir: workspace.root, child: message);
+    if (sessionId == null || sessionId!.isEmpty) return message;
+    return MarkdownImageScope(sessionId: sessionId!, baseDir: cwd, child: message);
   }
 }
