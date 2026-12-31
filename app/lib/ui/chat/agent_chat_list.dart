@@ -28,6 +28,7 @@ import 'widgets/question_card.dart';
 import 'widgets/tool_row.dart';
 import 'widgets/turn_footnote.dart';
 import 'widgets/user_bubble.dart';
+import 'render/markdown_image.dart' show MarkdownImageScope;
 
 /// An external agent's conversation drawn, scrolled and animated like a DSH
 /// one: the same rows ([deriveRows]: tool groups, folded turns, footnotes,
@@ -324,6 +325,7 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
     final stamp = replyStampOf(item);
     return _AgentReplyScope(
       sessionId: widget.sessionId,
+      workspace: widget.workspace,
       messageId: item.id,
       backend: widget.backend,
       builder: (fenceKey) => AssistantMessage(
@@ -441,12 +443,14 @@ class _AgentChatListState extends ConsumerState<AgentChatList> {
 class _AgentReplyScope extends ConsumerWidget {
   const _AgentReplyScope({
     required this.sessionId,
+    required this.workspace,
     required this.messageId,
     required this.backend,
     required this.builder,
   });
 
   final String? sessionId;
+  final AgentWorkspace? workspace;
   final String messageId;
   final String backend;
   final Widget Function(String fenceKey) builder;
@@ -458,11 +462,9 @@ class _AgentReplyScope extends ConsumerWidget {
         : ref.watch(
             nativeMessageFencesProvider(backend).select((fences) => fences.map((f) => '${f.package}/${f.id}').join(',')),
           );
-    return NativeMessageScope(
-      sessionId: sessionId,
-      messageId: messageId,
-      backend: backend,
-      child: builder(fenceKey),
-    );
+    final message = NativeMessageScope(sessionId: sessionId, messageId: messageId, backend: backend, child: builder(fenceKey));
+    final workspace = this.workspace;
+    if (workspace == null) return message;
+    return MarkdownImageScope(sessionId: workspace.id, baseDir: workspace.root, child: message);
   }
 }

@@ -582,6 +582,9 @@ class _MarkdownImageState extends ConsumerState<MarkdownImage> {
       } else if (source is WorkspaceImageSource && _sessionId != null && _path != null) {
         _workspaceReader.forget(_sessionId!, _path!);
         _load();
+      } else if (source is WorkspaceImageSource) {
+        // Resolve a scope that arrived after the first offline render.
+        _resolve();
       } else if (source is WebImageSource) {
         PaintingBinding.instance.imageCache.evict(NetworkImage(source.url));
         // The connection may have arrived since this image was first drawn.
