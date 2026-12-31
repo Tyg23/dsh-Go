@@ -20,6 +20,7 @@ import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../companion/companion_page.dart';
+import '../ui/companion/companion_navigation.dart';
 import '../hive/hive_entry.dart';
 import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
